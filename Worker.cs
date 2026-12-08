@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using RealistikOsu.Cron.Entities;
 using RealistikOsu.Cron.Helpers;
 using RealistikOsu.Cron.Repositories;
@@ -10,11 +11,7 @@ public class Worker : BackgroundService
 {
     private const int ChunkSize = 500;
 
-    private readonly string _fokaKey;
-    private readonly string _banchoApiUrl;
     private readonly int _donorBadgeId;
-
-    private readonly HttpClient _httpClient;
 
     private readonly ILogger<Worker> _logger;
     private readonly Statsd _statsd;
@@ -30,11 +27,7 @@ public class Worker : BackgroundService
         IScoreRepository scoreRepository, IUserBadgeRepository userBadgeRepository, 
         IUserStatsRepository userStatsRepository, Statsd statsd)
     {
-        _fokaKey = configuration.GetValue<string>("FokaKey") ?? string.Empty;
-        _banchoApiUrl = configuration.GetValue<string>("BanchoApiUrl")!;
         _donorBadgeId = configuration.GetValue<int>("DonorBadgeId");
-        
-        _httpClient = new HttpClient();
 
         _logger = logger;
         _statsd = statsd;
@@ -87,26 +80,10 @@ public class Worker : BackgroundService
         { "ripple:leaderboard_lazer_ap:std",  (vn, rx, ap, lz, lzRx, lzAp) => lzAp.standardPerformancePoints },
     };
 
-    private async Task SendFokabotMessage(Dictionary<string, string> parameters)
+    private async Task SendBotMessage(string username, string message)
     {
-        var requestUrl = $"{_banchoApiUrl}/api/v1/fokabotMessage";
-        var builder = new UriHelper(requestUrl);
-
-        foreach (var kvp in parameters)
-        {
-            builder.AddParameter(kvp.Key, kvp.Value);
-        }
-
-        // The restriction has already been written, so the steps after this one must still run while bancho is down or hung.
-        try
-        {
-            await _httpClient.GetAsync(builder.Uri);
-        }
-        // No token is passed to the request, so a cancellation here is always HttpClient timing out.
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
-        {
-            _logger.LogWarning(e, "Couldn't send a bot message to {user}", parameters["to"]);
-        }
+        var redis = _redisConnectionMultiplexer.GetDatabase();
+        await redis.PublishAsync("peppy:bot_msg", JsonSerializer.Serialize(new { target = username, message }));
     }
 
     // Returns how many entries were removed from the global leaderboards.
@@ -184,14 +161,8 @@ public class Worker : BackgroundService
             user.BanReason = "Expired freeze timer (Cron)";
             await _userRepository.RestrictAsync(user);
 
-            var parameters = new Dictionary<string, string>
-            {
-                ["k"] = _fokaKey,
-                ["to"] = user.Username,
-                ["msg"] =
-                    "Your account has been restricted! Check with staff to see whats up." // matching panel message
-            };
-            await SendFokabotMessage(parameters);
+            // The same wording as the admin panel.
+            await SendBotMessage(user.Username, "Your account has been restricted! Check with staff to see whats up.");
 
             await RemoveFromLeaderboards([user]);
             await NotifyBan(user.Id);
