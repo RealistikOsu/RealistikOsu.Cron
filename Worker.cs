@@ -8,6 +8,8 @@ namespace RealistikOsu.Cron;
 
 public class Worker : BackgroundService
 {
+    private const int ChunkSize = 500;
+
     private readonly string _fokaKey;
     private readonly string _banchoApiUrl;
     private readonly int _donorBadgeId;
@@ -94,43 +96,43 @@ public class Worker : BackgroundService
         {
             builder.AddParameter(kvp.Key, kvp.Value);
         }
-        
-        await _httpClient.GetAsync(builder.Uri);
-    }
 
-    private async Task RemoveUserFromLeaderboard(int userId, string countryCode)
-    {
-        var redis = _redisConnectionMultiplexer.GetDatabase();
-            
-        foreach (var leaderboardKey in LeaderboardKeys)
+        // The restriction has already been written, so the steps after this one must still run while bancho is down or hung.
+        try
         {
-            await redis.SortedSetRemoveAsync(leaderboardKey, userId);
-                
-            var countryKey = $"{leaderboardKey}:{countryCode.ToLower()}";
-            if (countryCode != "XX")
-                await redis.SortedSetRemoveAsync(countryKey, userId);
+            await _httpClient.GetAsync(builder.Uri);
+        }
+        // No token is passed to the request, so a cancellation here is always HttpClient timing out.
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning(e, "Couldn't send a bot message to {user}", parameters["to"]);
         }
     }
 
-    private async Task<bool> UserInLeaderboard(int userId)
+    // Returns how many entries were removed from the global leaderboards.
+    private async Task<long> RemoveFromLeaderboards(IEnumerable<User> users)
     {
         var redis = _redisConnectionMultiplexer.GetDatabase();
+        var removed = 0L;
 
-        // It is possible to be in only one of the leaderboards.
-        foreach (var key in LeaderboardKeys)
+        foreach (var chunk in users.Chunk(ChunkSize))
         {
-            var set = await redis.SortedSetRankAsync(key, userId);
+            var ids = chunk.Select(user => (RedisValue)user.Id).ToArray();
+            var countries = chunk
+                .Where(user => user.CountryCode != "XX")
+                .GroupBy(user => user.CountryCode.ToLower(), user => (RedisValue)user.Id)
+                .ToArray();
 
-            if (set is not null) return true;
+            var global = LeaderboardKeys.Select(key => redis.SortedSetRemoveAsync(key, ids)).ToArray();
+            var country = LeaderboardKeys
+                .SelectMany(key => countries.Select(group => redis.SortedSetRemoveAsync($"{key}:{group.Key}", group.ToArray())))
+                .ToArray();
+
+            removed += (await Task.WhenAll(global)).Sum();
+            await Task.WhenAll(country);
         }
 
-        return false;
-        /*
-        return LeaderboardKeys.All(key =>
-        {
-            return await redis.SortedSetRankAsync(key, userId) is not null;
-        })
-        */
+        return removed;
     }
 
     private async Task NotifyBan(int userId)
@@ -180,7 +182,7 @@ public class Worker : BackgroundService
             user.Privileges &= ~Privileges.Public;
             user.BannedAt = (int)DateTimeOffset.Now.ToUnixTimeSeconds();
             user.BanReason = "Expired freeze timer (Cron)";
-            await _userRepository.UpdateAsync(user);
+            await _userRepository.RestrictAsync(user);
 
             var parameters = new Dictionary<string, string>
             {
@@ -191,7 +193,7 @@ public class Worker : BackgroundService
             };
             await SendFokabotMessage(parameters);
 
-            await RemoveUserFromLeaderboard(user.Id, user.CountryCode);
+            await RemoveFromLeaderboards([user]);
             await NotifyBan(user.Id);
 
             var firstPlaces = await _firstPlaceRepository.GetAllByUserAsync(user.Id);
@@ -214,15 +216,10 @@ public class Worker : BackgroundService
         foreach (var user in expiredDonors)
         {
             user.Privileges &= ~Privileges.Donor;
-            await _userRepository.UpdateAsync(user);
+            await _userRepository.RemoveDonorAsync(user.Id);
 
             await _userBadgeRepository.DeleteAsync(user.Id, _donorBadgeId);
-
-            var userStats = await _userStatsRepository.GetVanillaUserAsync(user.Id);
-            userStats.CanCustomBadge = false;
-            userStats.ShowCustomBadge = false;
-
-            await _userStatsRepository.UpdateAsync(userStats);
+            await _userStatsRepository.HideCustomBadgeAsync(user.Id);
 
             _logger.LogDebug("Removed donor from {user} ({user_id}) as their donor expired at {time}", user.Username, user.Id, user.DonorExpiresAt);
         }
@@ -232,14 +229,20 @@ public class Worker : BackgroundService
 
     private async Task RemoveInactiveUsersFromLeaderboard(IEnumerable<User> inactiveUsers)
     {
-        foreach (var inactiveUser in inactiveUsers)
-        {
-            var inLeaderboard = await UserInLeaderboard(inactiveUser.Id);
-            if (!inLeaderboard)
-                continue;
+        var redis = _redisConnectionMultiplexer.GetDatabase();
 
-            await RemoveUserFromLeaderboard(inactiveUser.Id, inactiveUser.CountryCode);
-            _logger.LogDebug("Removed {user} ({user_id}) from leaderboards due to inactivity", inactiveUser.Username, inactiveUser.Id);
+        foreach (var chunk in inactiveUsers.Chunk(ChunkSize))
+        {
+            var ids = chunk.Select(user => (RedisValue)user.Id).ToArray();
+            var boards = await Task.WhenAll(LeaderboardKeys.Select(key => redis.SortedSetScoresAsync(key, ids)));
+
+            // It is possible to be in only one of the leaderboards.
+            var ranked = chunk.Where((_, i) => boards.Any(scores => scores[i] is not null)).ToArray();
+
+            await RemoveFromLeaderboards(ranked);
+
+            foreach (var user in ranked)
+                _logger.LogDebug("Removed {user} ({user_id}) from leaderboards due to inactivity", user.Username, user.Id);
         }
     }
 
@@ -255,61 +258,76 @@ public class Worker : BackgroundService
         // reflects activity rather than raw population.
         await redis.KeyDeleteAsync("hanayo:country_list");
 
-        foreach (var user in  users)
+        // Stats are read a chunk at a time, so a play submitted during the refill isn't overwritten with an old total.
+        foreach (var chunk in users.Chunk(ChunkSize))
         {
-            var vn_stats = await _userStatsRepository.GetVanillaUserAsync(user.Id);
-            var rx_stats = await _userStatsRepository.GetRelaxUserAsync(user.Id);
-            var ap_stats = await _userStatsRepository.GetAutopilotUserAsync(user.Id);
-            var lazer_stats = await _userStatsRepository.GetLazerUserAsync(user.Id);
-            var lazer_rx_stats = await _userStatsRepository.GetLazerRelaxUserAsync(user.Id);
-            var lazer_ap_stats = await _userStatsRepository.GetLazerAutopilotUserAsync(user.Id);
+            var ids = chunk.Select(user => user.Id).ToArray();
+            var vanilla = await _userStatsRepository.FindManyAsync("users_stats", ids);
+            var relax = await _userStatsRepository.FindManyAsync("rx_stats", ids);
+            var autopilot = await _userStatsRepository.FindManyAsync("ap_stats", ids);
+            var lazer = await _userStatsRepository.FindManyAsync("lazer_stats", ids);
+            var lazerRelax = await _userStatsRepository.FindManyAsync("lazer_rx_stats", ids);
+            var lazerAutopilot = await _userStatsRepository.FindManyAsync("lazer_ap_stats", ids);
 
-            foreach (var key in LeaderboardKeys)
+            var writes = new List<Task>();
+
+            // A freeze can expire and restrict a player while the chunk's stats load.
+            foreach (var user in chunk.Where(user => user.Privileges.HasFlag(Privileges.Public)))
             {
-                string? countryKey = null;
-                if (user.CountryCode != "XX")
-                     countryKey = $"{key}:{user.CountryCode.ToLower()}";
+                var vn_stats = RequireStats(vanilla, "users_stats", user.Id);
+                var rx_stats = RequireStats(relax, "rx_stats", user.Id);
+                var ap_stats = RequireStats(autopilot, "ap_stats", user.Id);
 
-                var value = PerformanceKeyLookup[key](vn_stats, rx_stats, ap_stats, lazer_stats, lazer_rx_stats, lazer_ap_stats);
+                // Players who never played lazer have no row.
+                var lazer_stats = lazer.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
+                var lazer_rx_stats = lazerRelax.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
+                var lazer_ap_stats = lazerAutopilot.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
 
-                // If we have a zero value, remove them from the lb.
-                if (value == 0)
+                foreach (var key in LeaderboardKeys)
                 {
-                    await redis.SortedSetRemoveAsync(key, user.Id);
+                    string? countryKey = null;
+                    if (user.CountryCode != "XX")
+                         countryKey = $"{key}:{user.CountryCode.ToLower()}";
 
-                    if (countryKey is not null) await redis.SortedSetRemoveAsync(countryKey, user.Id);
-                    continue;
+                    var value = PerformanceKeyLookup[key](vn_stats, rx_stats, ap_stats, lazer_stats, lazer_rx_stats, lazer_ap_stats);
+
+                    // If we have a zero value, remove them from the lb.
+                    if (value == 0)
+                    {
+                        writes.Add(redis.SortedSetRemoveAsync(key, user.Id));
+
+                        if (countryKey is not null) writes.Add(redis.SortedSetRemoveAsync(countryKey, user.Id));
+                        continue;
+                    }
+
+                    writes.Add(redis.SortedSetAddAsync(key, user.Id, value));
+                    if (countryKey is not null) writes.Add(redis.SortedSetAddAsync(countryKey, user.Id, value));
+
+                    if (user.CountryCode != "XX")
+                        writes.Add(redis.SortedSetIncrementAsync("hanayo:country_list", user.CountryCode.ToLower(), 1));
                 }
-
-                await redis.SortedSetAddAsync(key, user.Id, value);
-                if (countryKey is not null) await redis.SortedSetAddAsync(countryKey, user.Id, value);
-
-                if (user.CountryCode != "XX")
-                    await redis.SortedSetIncrementAsync("hanayo:country_list", user.CountryCode.ToLower(), 1);
             }
+
+            await Task.WhenAll(writes);
         }
     }
+
+    private static UserStats RequireStats(Dictionary<int, UserStats> stats, string table, int userId) =>
+        stats.GetValueOrDefault(userId) ?? throw new InvalidOperationException($"No row in {table} for user {userId}");
+
+    private static UserStats NoStats(int userId) => new()
+    {
+        Id = userId,
+        standardPerformancePoints = 0,
+        taikoPerformancePoints = 0,
+        catchPerformancePoints = 0,
+        maniaPerformancePoints = 0
+    };
 
     // Mainly to cleanup country lbs which arent always properly cleaned up.
     private async Task RemoveRestrictedLeaderboards(IEnumerable<User> users)
     {
-        var redis = _redisConnectionMultiplexer.GetDatabase();
-
-        var deletedUsers = 0;
-
-        foreach (var user in users)
-        {
-            foreach (var key in LeaderboardKeys)
-            {
-                string? countryKey = null;
-                if (user.CountryCode != "XX")
-                    countryKey = $"{key}:{user.CountryCode.ToLower()}";
-
-                if (await redis.SortedSetRemoveAsync(key, user.Id)) deletedUsers++;
-                if (countryKey is not null) await redis.SortedSetRemoveAsync(countryKey, user.Id);
-
-            }
-        }
+        var deletedUsers = await RemoveFromLeaderboards(users);
         _logger.LogInformation("Removed {count} restricted users from the leaderboards.", deletedUsers);
     }
 

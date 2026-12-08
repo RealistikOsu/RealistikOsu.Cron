@@ -15,7 +15,8 @@ public class UserRepository : IUserRepository
 
     public async Task<List<User>> GetAllAsync()
     {
-        const string query = "SELECT * FROM users";
+        const string query =
+            "SELECT id, username, country, privileges, latest_activity, ban_reason, ban_datetime, donor_expire, frozen, freezedate FROM users";
 
         using var connection = _dbContext.CreateConnection();
         var users = (await connection.QueryAsync<dynamic>(query))
@@ -36,13 +37,21 @@ public class UserRepository : IUserRepository
         return users.ToList();
     }
 
-    public async Task UpdateAsync(User user)
+    // Only the columns being changed are written, as the row may have moved on since the cycle loaded it.
+    public async Task RestrictAsync(User user)
     {
         const string query =
-            @"UPDATE users SET id = @Id, username = @Username, country = @CountryCode, privileges = @Privileges, latest_activity = @LatestActivity, 
-            ban_datetime = @BannedAt, donor_expire = @DonorExpiresAt, frozen = @Frozen, freezedate = @FreezeExpiresAt, ban_reason = @BanReason WHERE id = @Id";
+            "UPDATE users SET privileges = privileges & ~@Public, ban_datetime = @BannedAt, ban_reason = @BanReason WHERE id = @Id";
 
         using var connection = _dbContext.CreateConnection();
-        await connection.ExecuteAsync(query, user);
+        await connection.ExecuteAsync(query, new { user.Id, user.BannedAt, user.BanReason, Public = (int)Privileges.Public });
+    }
+
+    public async Task RemoveDonorAsync(int userId)
+    {
+        const string query = "UPDATE users SET privileges = privileges & ~@Donor WHERE id = @userId";
+
+        using var connection = _dbContext.CreateConnection();
+        await connection.ExecuteAsync(query, new { userId, Donor = (int)Privileges.Donor });
     }
 }

@@ -6,5 +6,6 @@ public interface IUserRepository
 {
     public Task<List<User>> GetAllAsync();
 
-    public Task UpdateAsync(User user);
+    public Task RestrictAsync(User user);
+    Task RemoveDonorAsync(int userId);
 }

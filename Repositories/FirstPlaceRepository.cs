@@ -15,10 +15,10 @@ public class FirstPlaceRepository : IFirstPlaceRepository
 
     public async Task<List<FirstPlace>> GetAllByUserAsync(int userId)
     {
-        const string query = "SELECT *, `300_count` as count_300, `100_count` as count_100, `50_count` as count_50 FROM first_places";
+        const string query = "SELECT *, `300_count` as count_300, `100_count` as count_100, `50_count` as count_50 FROM first_places WHERE user_id = @userId";
 
         using var connection = _dbContext.CreateConnection();
-        var firstPlaces = (await connection.QueryAsync<dynamic>(query))
+        var firstPlaces = (await connection.QueryAsync<dynamic>(query, new { userId }))
             .Select(item => new FirstPlace
             {
                 Id = item.id,
