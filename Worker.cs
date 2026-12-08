@@ -55,29 +55,46 @@ public class Worker : BackgroundService
         "ripple:leaderboard_lazer_relax:std",
         "ripple:leaderboard_lazer_relax:taiko",
         "ripple:leaderboard_lazer_relax:ctb",
-        "ripple:leaderboard_lazer_ap:std"
+        "ripple:leaderboard_lazer_ap:std",
+        "ripple:leaderboard_combined:std",
+        "ripple:leaderboard_combined:taiko",
+        "ripple:leaderboard_combined:ctb",
+        "ripple:leaderboard_combined:mania",
+        "ripple:leaderboard_combined_relax:std",
+        "ripple:leaderboard_combined_relax:taiko",
+        "ripple:leaderboard_combined_relax:ctb",
+        "ripple:leaderboard_combined_ap:std"
     };
 
-    private delegate float PerformanceFunction(UserStats vn, UserStats rx, UserStats ap, UserStats lz, UserStats lzRx, UserStats lzAp);
+    private delegate float PerformanceFunction(UserStats vn, UserStats rx, UserStats ap, UserStats lz, UserStats lzRx, UserStats lzAp,
+        UserStats cb, UserStats cbRx, UserStats cbAp);
 
     private static readonly Dictionary<string, PerformanceFunction> PerformanceKeyLookup = new Dictionary<string, PerformanceFunction>()
     {
-        { "ripple:leaderboard:std", (vn, rx, ap, lz, lzRx, lzAp) => vn.standardPerformancePoints },
-        { "ripple:leaderboard:taiko",  (vn, rx, ap, lz, lzRx, lzAp) => vn.taikoPerformancePoints },
-        { "ripple:leaderboard:ctb",  (vn, rx, ap, lz, lzRx, lzAp) => vn.catchPerformancePoints },
-        { "ripple:leaderboard:mania",  (vn, rx, ap, lz, lzRx, lzAp) => vn.maniaPerformancePoints },
-        { "ripple:leaderboard_relax:std",  (vn, rx, ap, lz, lzRx, lzAp) => rx.standardPerformancePoints },
-        { "ripple:leaderboard_relax:taiko",  (vn, rx, ap, lz, lzRx, lzAp) => rx.taikoPerformancePoints },
-        { "ripple:leaderboard_relax:ctb",  (vn, rx, ap, lz, lzRx, lzAp) => rx.catchPerformancePoints },
-        { "ripple:leaderboard_ap:std",  (vn, rx, ap, lz, lzRx, lzAp) => ap.standardPerformancePoints },
-        { "ripple:leaderboard_lazer:std",  (vn, rx, ap, lz, lzRx, lzAp) => lz.standardPerformancePoints },
-        { "ripple:leaderboard_lazer:taiko",  (vn, rx, ap, lz, lzRx, lzAp) => lz.taikoPerformancePoints },
-        { "ripple:leaderboard_lazer:ctb",  (vn, rx, ap, lz, lzRx, lzAp) => lz.catchPerformancePoints },
-        { "ripple:leaderboard_lazer:mania",  (vn, rx, ap, lz, lzRx, lzAp) => lz.maniaPerformancePoints },
-        { "ripple:leaderboard_lazer_relax:std",  (vn, rx, ap, lz, lzRx, lzAp) => lzRx.standardPerformancePoints },
-        { "ripple:leaderboard_lazer_relax:taiko",  (vn, rx, ap, lz, lzRx, lzAp) => lzRx.taikoPerformancePoints },
-        { "ripple:leaderboard_lazer_relax:ctb",  (vn, rx, ap, lz, lzRx, lzAp) => lzRx.catchPerformancePoints },
-        { "ripple:leaderboard_lazer_ap:std",  (vn, rx, ap, lz, lzRx, lzAp) => lzAp.standardPerformancePoints },
+        { "ripple:leaderboard:std", (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => vn.standardPerformancePoints },
+        { "ripple:leaderboard:taiko",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => vn.taikoPerformancePoints },
+        { "ripple:leaderboard:ctb",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => vn.catchPerformancePoints },
+        { "ripple:leaderboard:mania",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => vn.maniaPerformancePoints },
+        { "ripple:leaderboard_relax:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => rx.standardPerformancePoints },
+        { "ripple:leaderboard_relax:taiko",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => rx.taikoPerformancePoints },
+        { "ripple:leaderboard_relax:ctb",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => rx.catchPerformancePoints },
+        { "ripple:leaderboard_ap:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => ap.standardPerformancePoints },
+        { "ripple:leaderboard_lazer:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lz.standardPerformancePoints },
+        { "ripple:leaderboard_lazer:taiko",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lz.taikoPerformancePoints },
+        { "ripple:leaderboard_lazer:ctb",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lz.catchPerformancePoints },
+        { "ripple:leaderboard_lazer:mania",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lz.maniaPerformancePoints },
+        { "ripple:leaderboard_lazer_relax:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lzRx.standardPerformancePoints },
+        { "ripple:leaderboard_lazer_relax:taiko",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lzRx.taikoPerformancePoints },
+        { "ripple:leaderboard_lazer_relax:ctb",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lzRx.catchPerformancePoints },
+        { "ripple:leaderboard_lazer_ap:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => lzAp.standardPerformancePoints },
+        { "ripple:leaderboard_combined:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cb.standardPerformancePoints },
+        { "ripple:leaderboard_combined:taiko",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cb.taikoPerformancePoints },
+        { "ripple:leaderboard_combined:ctb",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cb.catchPerformancePoints },
+        { "ripple:leaderboard_combined:mania",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cb.maniaPerformancePoints },
+        { "ripple:leaderboard_combined_relax:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cbRx.standardPerformancePoints },
+        { "ripple:leaderboard_combined_relax:taiko",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cbRx.taikoPerformancePoints },
+        { "ripple:leaderboard_combined_relax:ctb",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cbRx.catchPerformancePoints },
+        { "ripple:leaderboard_combined_ap:std",  (vn, rx, ap, lz, lzRx, lzAp, cb, cbRx, cbAp) => cbAp.standardPerformancePoints },
     };
 
     private async Task SendBotMessage(string username, string message)
@@ -239,6 +256,9 @@ public class Worker : BackgroundService
             var lazer = await _userStatsRepository.FindManyAsync("lazer_stats", ids);
             var lazerRelax = await _userStatsRepository.FindManyAsync("lazer_rx_stats", ids);
             var lazerAutopilot = await _userStatsRepository.FindManyAsync("lazer_ap_stats", ids);
+            var combined = await _userStatsRepository.FindManyAsync("combined_stats", ids);
+            var combinedRelax = await _userStatsRepository.FindManyAsync("combined_rx_stats", ids);
+            var combinedAutopilot = await _userStatsRepository.FindManyAsync("combined_ap_stats", ids);
 
             var writes = new List<Task>();
 
@@ -249,10 +269,13 @@ public class Worker : BackgroundService
                 var rx_stats = RequireStats(relax, "rx_stats", user.Id);
                 var ap_stats = RequireStats(autopilot, "ap_stats", user.Id);
 
-                // Players who never played lazer have no row.
+                // Players who never played lazer have no lazer row, and a new player may have no combined one yet.
                 var lazer_stats = lazer.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
                 var lazer_rx_stats = lazerRelax.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
                 var lazer_ap_stats = lazerAutopilot.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
+                var combined_stats = combined.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
+                var combined_rx_stats = combinedRelax.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
+                var combined_ap_stats = combinedAutopilot.GetValueOrDefault(user.Id) ?? NoStats(user.Id);
 
                 foreach (var key in LeaderboardKeys)
                 {
@@ -260,7 +283,8 @@ public class Worker : BackgroundService
                     if (user.CountryCode != "XX")
                          countryKey = $"{key}:{user.CountryCode.ToLower()}";
 
-                    var value = PerformanceKeyLookup[key](vn_stats, rx_stats, ap_stats, lazer_stats, lazer_rx_stats, lazer_ap_stats);
+                    var value = PerformanceKeyLookup[key](vn_stats, rx_stats, ap_stats, lazer_stats, lazer_rx_stats, lazer_ap_stats,
+                        combined_stats, combined_rx_stats, combined_ap_stats);
 
                     // If we have a zero value, remove them from the lb.
                     if (value == 0)
@@ -274,7 +298,8 @@ public class Worker : BackgroundService
                     writes.Add(redis.SortedSetAddAsync(key, user.Id, value));
                     if (countryKey is not null) writes.Add(redis.SortedSetAddAsync(countryKey, user.Id, value));
 
-                    if (user.CountryCode != "XX")
+                    // The combined boards hold the same plays again, so they don't count as more activity.
+                    if (user.CountryCode != "XX" && !key.StartsWith("ripple:leaderboard_combined"))
                         writes.Add(redis.SortedSetIncrementAsync("hanayo:country_list", user.CountryCode.ToLower(), 1));
                 }
             }
