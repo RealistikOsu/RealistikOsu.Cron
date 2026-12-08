@@ -5,5 +5,5 @@ namespace RealistikOsu.Cron.Repositories;
 public interface IUserStatsRepository
 {
     Task HideCustomBadgeAsync(int userId);
-    Task<Dictionary<int, UserStats>> FindManyAsync(string table, int[] userIds);
+    Task<ILookup<int, UserStats>> FindManyAsync(int[] userIds);
 }

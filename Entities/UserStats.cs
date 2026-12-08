@@ -2,9 +2,9 @@ namespace RealistikOsu.Cron.Entities;
 
 public class UserStats
 {
-    public required int Id { get; init; }
-    public required float standardPerformancePoints { get; set; }
-    public required float taikoPerformancePoints { get; set; }
-    public required float catchPerformancePoints { get; set; }
-    public required float maniaPerformancePoints { get; set; }
+    public required int UserId { get; init; }
+    public required int Client { get; init; }
+    public required int Variant { get; init; }
+    public required int Mode { get; init; }
+    public required int PerformancePoints { get; init; }
 }

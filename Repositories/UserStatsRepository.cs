@@ -15,26 +15,26 @@ public class UserStatsRepository : IUserStatsRepository
 
     public async Task HideCustomBadgeAsync(int userId)
     {
-        const string query = "UPDATE users_stats SET can_custom_badge = 0, show_custom_badge = 0 WHERE id = @userId";
+        const string query = "UPDATE user_profiles SET can_custom_badge = 0, show_custom_badge = 0 WHERE user_id = @userId";
 
         using var connection = _dbContext.CreateConnection();
         await connection.ExecuteAsync(query, new { userId });
     }
 
-    public async Task<Dictionary<int, UserStats>> FindManyAsync(string table, int[] userIds)
+    public async Task<ILookup<int, UserStats>> FindManyAsync(int[] userIds)
     {
-        string query = $"SELECT id, pp_std, pp_taiko, pp_ctb, pp_mania FROM {table} WHERE id IN @userIds";
+        const string query = "SELECT user_id, client, variant, mode, pp FROM user_stats WHERE user_id IN @userIds";
 
         using var connection = _dbContext.CreateConnection();
         return (await connection.QueryAsync<dynamic>(query, new { userIds }))
             .Select(item => new UserStats
             {
-                Id = item.id,
-                standardPerformancePoints = item.pp_std,
-                taikoPerformancePoints = item.pp_taiko,
-                catchPerformancePoints = item.pp_ctb,
-                maniaPerformancePoints = item.pp_mania
+                UserId = item.user_id,
+                Client = item.client,
+                Variant = item.variant,
+                Mode = item.mode,
+                PerformancePoints = item.pp
             })
-            .ToDictionary(stats => stats.Id);
+            .ToLookup(stats => stats.UserId);
     }
 }
